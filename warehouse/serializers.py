@@ -13,6 +13,7 @@ from rest_framework import serializers
 from .models import Location, Movement, Pallet, Role, Shuttle, User
 
 MAX_QUANTITY = 100_000
+DEMO_PALLET_PREFIX = "PLT-DEMO-"
 
 no_whitespace = RegexValidator(r"^\S+$", "Must not contain spaces.")
 
@@ -198,6 +199,12 @@ class LoadSerializer(serializers.Serializer):
     product_name = serializers.CharField(max_length=200)
     quantity = StrictIntegerField(min_value=1, max_value=MAX_QUANTITY)
     location = LocationCodeField()
+
+    def validate_pallet_number(self, value):
+        # The prefix marks sample data, which reset_demo may delete; keep real pallets out of it.
+        if value.upper().startswith(DEMO_PALLET_PREFIX):
+            raise serializers.ValidationError(f"Numbers starting with {DEMO_PALLET_PREFIX} are reserved for demo data.")
+        return value
 
 
 class UnloadSerializer(serializers.Serializer):

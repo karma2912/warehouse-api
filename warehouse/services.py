@@ -53,15 +53,18 @@ def _load_conflict(location, pallet_number, barcode):
     return None
 
 
-def load_pallet(*, user, location_code, pallet_number, barcode, product_name, quantity):
-    """Palletise at A1 and move the pallet to `location_code` (immediate). Returns (pallet, location)."""
+def load_pallet(*, user, location_code, pallet_number, barcode, product_name, quantity, at=None):
+    """
+    Palletise at A1 and move the pallet to `location_code` (immediate). Returns (pallet, location).
+    `at` is only for seed data that replays past activity; the API always uses "now".
+    """
     try:
         with transaction.atomic():
             location = _get_storage_location(location_code)
             conflict = _load_conflict(location, pallet_number, barcode)
             if conflict:
                 raise conflict
-            now = timezone.now()
+            now = at or timezone.now()
             pallet = Pallet.objects.create(
                 pallet_number=pallet_number,
                 barcode=barcode,
@@ -84,11 +87,12 @@ def load_pallet(*, user, location_code, pallet_number, barcode, product_name, qu
     return pallet, location
 
 
-def unload_pallet(*, user, location_code, expected_pallet_id=None):
+def unload_pallet(*, user, location_code, expected_pallet_id=None, at=None):
     """
     Return the pallet at `location_code` to A1; it leaves stock immediately.
     `expected_pallet_id` (optional) guards against acting on a stale screen: if the
     cell now holds a different pallet, nothing is unloaded. Returns (pallet, location).
+    `at`: see load_pallet.
     """
     with transaction.atomic():
         location = _get_storage_location(location_code)
@@ -102,7 +106,7 @@ def unload_pallet(*, user, location_code, expected_pallet_id=None):
                 code="pallet_mismatch",
                 field="location",
             )
-        now = timezone.now()
+        now = at or timezone.now()
         pallet.status = Pallet.Status.UNLOADED
         pallet.location = None
         pallet.unloaded_at = now
