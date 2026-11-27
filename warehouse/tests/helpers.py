@@ -1,7 +1,6 @@
-from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
-from warehouse.models import Location, Pallet, User
+from warehouse.models import AuthToken, Location, Pallet, User
 
 PASSWORD = "Test-password-123"
 
@@ -13,8 +12,7 @@ def make_user(username, role, **extra):
 def client_for(user):
     """An API client authenticated with the user's token (like the UI after login)."""
     client = APIClient()
-    token, _ = Token.objects.get_or_create(user=user)
-    client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+    client.credentials(HTTP_AUTHORIZATION=f"Token {AuthToken.issue(user)}")
     return client
 
 

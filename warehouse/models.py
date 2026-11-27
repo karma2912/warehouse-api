@@ -1,3 +1,6 @@
+import hashlib
+import secrets
+
 from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.models import UserManager as DjangoUserManager
 from django.conf import settings
@@ -44,6 +47,37 @@ class User(AbstractUser):
     @property
     def is_admin(self):
         return self.role == Role.ADMIN
+
+
+class AuthToken(models.Model):
+    """
+    A login session. Each login creates a new token, so one account can be used in
+    several browsers at once and logging out ends only that session.
+    Only a SHA-256 hash of the key is stored (like a password), so a leaked database
+    does not contain usable tokens. The raw key is shown once, in the login response.
+    """
+
+    key_hash = models.CharField(max_length=64, unique=True)  # unique => indexed
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="auth_tokens")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    @staticmethod
+    def hash_key(key):
+        return hashlib.sha256(key.encode()).hexdigest()
+
+    @classmethod
+    def issue(cls, user):
+        """Create a token for `user` and return the raw key (not stored anywhere)."""
+        key = secrets.token_hex(20)
+        cls.objects.create(user=user, key_hash=cls.hash_key(key))
+        return key
+
+    @classmethod
+    def expired(cls):
+        return cls.objects.filter(created_at__lt=timezone.now() - settings.AUTH_TOKEN_TTL)
+
+    def is_expired(self):
+        return self.created_at < timezone.now() - settings.AUTH_TOKEN_TTL
 
 
 class Location(models.Model):

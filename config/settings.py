@@ -8,6 +8,7 @@ variables always take precedence over it.
 """
 import os
 import warnings
+from datetime import timedelta
 from pathlib import Path
 
 import dj_database_url
@@ -63,7 +64,6 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "corsheaders",
     "rest_framework",
-    "rest_framework.authtoken",
     "warehouse",
 ]
 
@@ -113,10 +113,13 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
 
+# Login tokens stop working this long after login (the user simply logs in again).
+AUTH_TOKEN_TTL = timedelta(days=7)
+
 REST_FRAMEWORK = {
     # Token only (no session auth): the UI sends "Authorization: Token <key>",
     # so there are no cookies and no CSRF handling across origins.
-    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.TokenAuthentication"],
+    "DEFAULT_AUTHENTICATION_CLASSES": ["warehouse.authentication.MultiTokenAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["warehouse.permissions.IsActiveUser"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],

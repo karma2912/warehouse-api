@@ -8,13 +8,12 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import exceptions, status
-from rest_framework.authtoken.models import Token
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import services
-from .models import Location, Movement, Pallet, Shuttle, User
+from .models import AuthToken, Location, Movement, Pallet, Shuttle, User
 from .permissions import CanOperateStock, CanViewDashboard, IsAdmin
 from .serializers import (
     CurrentUserSerializer,
@@ -102,15 +101,16 @@ class LoginView(APIView):
                 )
             raise InvalidCredentials()
 
-        # One token per user (DRF's model), reused across that user's sessions/tabs.
-        token, _ = Token.objects.get_or_create(user=user)
+        # A new token per login, so each browser/session can log out independently.
+        AuthToken.expired().filter(user=user).delete()  # tidy up this user's old sessions
+        key = AuthToken.issue(user)
         update_last_login(None, user)
-        return Response({"token": token.key, "user": CurrentUserSerializer(user).data})
+        return Response({"token": key, "user": CurrentUserSerializer(user).data})
 
 
 class LogoutView(APIView):
     def post(self, request):
-        Token.objects.filter(user=request.user).delete()
+        request.auth.delete()  # only the token used for this request
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -287,7 +287,5 @@ class UserSetPasswordView(APIView):
         target = get_object_or_404(User, pk=pk)
         serializer = SetPasswordSerializer(data=request.data, context={"user": target})
         serializer.is_valid(raise_exception=True)
-        services.set_user_password(
-            actor=request.user, target=target, password=serializer.validated_data["password"]
-        )
+        services.set_user_password(target=target, password=serializer.validated_data["password"])
         return Response(status=status.HTTP_204_NO_CONTENT)

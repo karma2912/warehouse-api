@@ -8,7 +8,6 @@ from datetime import datetime, time, timedelta
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
-from rest_framework.authtoken.models import Token
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from .exceptions import Conflict
@@ -163,7 +162,7 @@ def occupancy_history(days=7, now=None):
 def update_user_access(*, actor, target, role=None, is_active=None):
     """
     Change a user's role and/or active flag, keeping at least one active admin.
-    Deactivating a user deletes their token, which logs them out immediately.
+    Deactivating a user deletes all their tokens, which logs them out everywhere at once.
     """
     with transaction.atomic():
         # Lock all active admin rows first, always in id order, so two admins changing
@@ -195,14 +194,14 @@ def update_user_access(*, actor, target, role=None, is_active=None):
         target.is_active = new_active
         target.save(update_fields=["role", "is_active"])
         if not new_active:
-            Token.objects.filter(user=target).delete()
+            target.auth_tokens.all().delete()
     return target
 
 
-def set_user_password(*, actor, target, password):
-    """Set a new password. Other users are logged out so the old password's sessions end."""
-    target.set_password(password)
-    target.save(update_fields=["password"])
-    if target.pk != actor.pk:
-        Token.objects.filter(user=target).delete()
+def set_user_password(*, target, password):
+    """Set a new password and end all of that user's sessions (they log in again)."""
+    with transaction.atomic():
+        target.set_password(password)
+        target.save(update_fields=["password"])
+        target.auth_tokens.all().delete()
     return target

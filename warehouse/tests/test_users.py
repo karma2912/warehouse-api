@@ -1,9 +1,8 @@
-from rest_framework.authtoken.models import Token
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APITestCase
 
 from warehouse import services
-from warehouse.models import Role, User
+from warehouse.models import AuthToken, Role, User
 
 from .helpers import PASSWORD, client_for, make_user
 
@@ -68,10 +67,12 @@ class UserAdminTests(APITestCase):
 
     def test_password_reset_logs_the_user_out(self):
         tech = make_user("tech", Role.TECHNICIAN)
-        client_for(tech)  # tech has a token
+        tech_clients = [client_for(tech), client_for(tech)]  # two sessions
         response = self.client.post(f"/api/users/{tech.id}/set-password/", {"password": "Fresh-Pass-2026"})
         self.assertEqual(response.status_code, 204)
-        self.assertFalse(Token.objects.filter(user=tech).exists())
+        self.assertFalse(AuthToken.objects.filter(user=tech).exists())
+        for client in tech_clients:
+            self.assertEqual(client.get("/api/auth/me/").status_code, 401)
         tech.refresh_from_db()
         self.assertTrue(tech.check_password("Fresh-Pass-2026"))
         self.assertFalse(tech.check_password(PASSWORD))
