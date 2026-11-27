@@ -7,6 +7,7 @@ A local .env file is loaded if python-dotenv is installed; real environment
 variables always take precedence over it.
 """
 import os
+import sys
 import warnings
 from datetime import timedelta
 from pathlib import Path
@@ -52,6 +53,13 @@ if not SECRET_KEY:
         raise ImproperlyConfigured("SECRET_KEY must be set for a hosted (DATABASE_URL) deployment.")
 
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost")
+# Render sets this to the service's own hostname (xxx.onrender.com).
+if os.environ.get("RENDER_EXTERNAL_HOSTNAME"):
+    ALLOWED_HOSTS.append(os.environ["RENDER_EXTERNAL_HOSTNAME"])
+
+# Hosted, HTTPS ends at the provider's proxy, which forwards plain HTTP and says so in
+# this header; without it Django would think every request was insecure.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 # Origins must not end with "/" (django-cors-headers rejects them), so strip it
 # in case a value such as "http://127.0.0.1:5173/" is supplied.
@@ -85,8 +93,15 @@ AUTH_USER_MODEL = "warehouse.User"
 
 if DATABASE_URL:
     DATABASES = {
-        "default": dj_database_url.parse(DATABASE_URL, conn_max_age=600, conn_health_checks=True)
+        "default": dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=600,  # reuse connections between requests
+            conn_health_checks=True,  # Neon suspends idle databases; reconnect if the old link died
+            ssl_require=env_bool("DATABASE_SSL_REQUIRE", True),  # Neon requires sslmode=require
+        )
     }
+    # Needed if DATABASE_URL points at a connection pooler (e.g. Neon's "-pooler" host).
+    DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
 else:
     DATABASES = {
         "default": {
@@ -112,6 +127,10 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
+
+# Real password hashing is deliberately slow; during `manage.py test` speed matters more.
+if len(sys.argv) > 1 and sys.argv[1] == "test":
+    PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 # Login tokens stop working this long after login (the user simply logs in again).
 AUTH_TOKEN_TTL = timedelta(days=7)
@@ -143,4 +162,16 @@ warnings.filterwarnings("ignore", message="No directory at", category=UserWarnin
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
+}
+
+# --- Logging ---------------------------------------------------------------------------
+# Print warnings and errors (with tracebacks) to the console, so they appear in the
+# hosting provider's logs. Django only does this by default when DEBUG is on.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "root": {"handlers": ["console"], "level": "WARNING"},
+    # 4xx responses (wrong role, conflicts, ...) are normal; only log real 5xx errors.
+    "loggers": {"django.request": {"level": "ERROR"}},
 }
