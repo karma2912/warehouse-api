@@ -1,0 +1,15 @@
+# Python / virtualenv
+.venv/
+__pycache__/
+*.py[cod]
+
+# Local databases
+*.sqlite3
+*.db
+*.db-journal
+
+# Local environment / secrets
+.env
+
+# collectstatic output
+staticfiles/
