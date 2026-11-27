@@ -7,6 +7,7 @@ A local .env file is loaded if python-dotenv is installed; real environment
 variables always take precedence over it.
 """
 import os
+import warnings
 from pathlib import Path
 
 import dj_database_url
@@ -134,6 +135,8 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+# Until `collectstatic` has run (e.g. local evaluation) the folder doesn't exist; that's fine.
+warnings.filterwarnings("ignore", message="No directory at", module="whitenoise.base")
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
