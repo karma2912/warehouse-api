@@ -166,27 +166,30 @@ def update_user_access(*, actor, target, role=None, is_active=None):
     Deactivating a user deletes their token, which logs them out immediately.
     """
     with transaction.atomic():
+        # Lock all active admin rows first, always in id order, so two admins changing
+        # each other at the same moment are serialised (and can't deadlock on Postgres).
+        active_admin_ids = list(
+            User.objects.select_for_update()
+            .filter(role=Role.ADMIN, is_active=True)
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
         # Re-check inside the transaction: the actor may have lost admin rights meanwhile.
-        if not User.objects.filter(pk=actor.pk, role=Role.ADMIN, is_active=True).exists():
+        if actor.pk not in active_admin_ids:
             raise PermissionDenied()
         target = User.objects.select_for_update().get(pk=target.pk)
 
         new_role = target.role if role is None else role
         new_active = target.is_active if is_active is None else is_active
-        loses_admin = (target.is_active and target.role == Role.ADMIN) and not (
-            new_active and new_role == Role.ADMIN
-        )
+        loses_admin = target.pk in active_admin_ids and not (new_active and new_role == Role.ADMIN)
 
+        if loses_admin and active_admin_ids == [target.pk]:
+            raise Conflict("At least one active admin must remain.", code="last_active_admin")
         if loses_admin and target.pk == actor.pk:
             raise Conflict(
                 "You cannot remove your own admin access. Ask another admin to do it.",
                 code="cannot_change_own_access",
             )
-        if loses_admin:
-            # Lock the remaining admins so two admins can't demote each other at the same time.
-            other_admins = User.objects.select_for_update().filter(role=Role.ADMIN, is_active=True)
-            if not list(other_admins.exclude(pk=target.pk).values_list("pk", flat=True)):
-                raise Conflict("At least one active admin must remain.", code="last_active_admin")
 
         target.role = new_role
         target.is_active = new_active
