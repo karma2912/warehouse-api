@@ -5,8 +5,17 @@ Django REST Framework backend for the warehouse management take-home: a 5×5 flo
 page, an auditor dashboard with 7-day occupancy history, and admin user management.
 Access is role-based (admin / auditor / technician) and enforced on the server.
 
-The UI, plus the main project documents (README, `DESIGN.md`, `AI_USAGE.md`), live in
-the UI repository: **https://github.com/karma2912/warehouse-ui**
+The UI, plus the main project documents, live in the UI repository:
+**https://github.com/karma2912/warehouse-ui** —
+[README](https://github.com/karma2912/warehouse-ui#readme) (overview, full local run incl.
+Playwright, limitations), [DESIGN.md](https://github.com/karma2912/warehouse-ui/blob/main/DESIGN.md),
+[AI_USAGE.md](https://github.com/karma2912/warehouse-ui/blob/main/AI_USAGE.md).
+
+| | |
+| --- | --- |
+| Hosted API | https://warehouse-api-3c6n.onrender.com (`/health/` is public) |
+| Hosted UI | https://warehouse-ui-beige.vercel.app (login: `/login`) |
+| Demo usernames | `demo_admin`, `demo_auditor`, `demo_technician` (passwords are not in the repository) |
 
 ## Supported runtime
 
@@ -16,30 +25,55 @@ the UI repository: **https://github.com/karma2912/warehouse-ui**
 
 ## Local setup
 
+Use your own throwaway demo passwords (12+ characters, no spaces). The values below are
+local placeholders.
+
+macOS / Linux (bash or zsh):
+
 ```bash
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+python3.12 -m venv .venv          # or: python3 -m venv .venv  (must be 3.12)
+source .venv/bin/activate
 pip install -r requirements.txt
 
-export SQLITE_PATH=./db.sqlite3    # optional, this is the default
-# Demo account credentials: choose your own throwaway values (12+ chars, no spaces).
-export EVAL_ADMIN_USERNAME=demo_admin            EVAL_ADMIN_PASSWORD=...
-export EVAL_AUDITOR_USERNAME=demo_auditor        EVAL_AUDITOR_PASSWORD=...
-export EVAL_TECHNICIAN_USERNAME=demo_technician  EVAL_TECHNICIAN_PASSWORD=...
+export SQLITE_PATH=./db.sqlite3                      # optional, this is the default
+export CORS_ALLOWED_ORIGINS=http://127.0.0.1:5173    # the UI's origin (needed for the browser)
+export EVAL_ADMIN_USERNAME=demo_admin            EVAL_ADMIN_PASSWORD=local-admin-pass-1
+export EVAL_AUDITOR_USERNAME=demo_auditor        EVAL_AUDITOR_PASSWORD=local-auditor-pass-2
+export EVAL_TECHNICIAN_USERNAME=demo_technician  EVAL_TECHNICIAN_PASSWORD=local-tech-pass-3
 
 python manage.py migrate --noinput
 python manage.py seed_demo
 python manage.py runserver 127.0.0.1:8000 --noreload
 ```
 
-Check it is up: `curl http://127.0.0.1:8000/health/` → `{"status": "ok"}`.
+Windows (PowerShell):
 
-Instead of exporting variables you can copy `.env.example` to `.env` (it is git-ignored
+```powershell
+python -m venv .venv               # python --version must be 3.12
+.venv\Scripts\Activate.ps1         # if blocked: Set-ExecutionPolicy -Scope Process Bypass
+pip install -r requirements.txt
+
+$env:SQLITE_PATH = ".\db.sqlite3"
+$env:CORS_ALLOWED_ORIGINS = "http://127.0.0.1:5173"
+$env:EVAL_ADMIN_USERNAME = "demo_admin";           $env:EVAL_ADMIN_PASSWORD = "local-admin-pass-1"
+$env:EVAL_AUDITOR_USERNAME = "demo_auditor";       $env:EVAL_AUDITOR_PASSWORD = "local-auditor-pass-2"
+$env:EVAL_TECHNICIAN_USERNAME = "demo_technician"; $env:EVAL_TECHNICIAN_PASSWORD = "local-tech-pass-3"
+
+python manage.py migrate --noinput
+python manage.py seed_demo
+python manage.py runserver 127.0.0.1:8000 --noreload
+```
+
+Check it is up: open http://127.0.0.1:8000/health/ → `{"status": "ok"}`.
+
+Instead of setting variables you can copy `.env.example` to `.env` (it is git-ignored
 and loaded automatically; real environment variables take precedence).
 
 `evaluation.json` tells the evaluator to set `DJANGO_ALLOWED_HOSTS`,
-`CORS_ALLOWED_ORIGINS={ui_url}` and `DEBUG=false`, run `python manage.py seed_demo`
-after migrations, and use `/health/` as the readiness check.
+`CORS_ALLOWED_ORIGINS` (`{ui_url}` plus `http://127.0.0.1:{ui_port}` and
+`http://localhost:{ui_port}`, so either loopback spelling of the UI works) and
+`DEBUG=false`, run `python manage.py seed_demo` after migrations, and use `/health/` as
+the readiness check. It contains no secrets.
 
 ## Environment variables
 
@@ -51,7 +85,7 @@ after migrations, and use `/health/` as the readiness check.
 | `SECRET_KEY` | local fallback | **Required when `DATABASE_URL` is set.** Without `DATABASE_URL` an insecure local-only key is used so evaluation needs no secret. |
 | `DEBUG` | `false` | Django debug mode. |
 | `DJANGO_ALLOWED_HOSTS` | `127.0.0.1,localhost` | Comma-separated hostnames. On Render, `RENDER_EXTERNAL_HOSTNAME` is added automatically. |
-| `CORS_ALLOWED_ORIGINS` | – | Comma-separated UI origins allowed to call the API (e.g. `http://127.0.0.1:5173`). |
+| `CORS_ALLOWED_ORIGINS` | – (none) | Comma-separated UI origins allowed to call the API (e.g. `http://127.0.0.1:5173`). **Without it the browser UI cannot call the API.** |
 | `CSRF_TRUSTED_ORIGINS` | – | Optional; the API uses token auth, so CSRF does not normally apply. |
 | `TIME_ZONE` | `Asia/Kolkata` | Defines "a day" for the history chart and `days_in_stock`. |
 | `EVAL_ADMIN_USERNAME` / `EVAL_ADMIN_PASSWORD` | `demo_admin` / – | Demo admin for `seed_demo`. |
@@ -135,7 +169,7 @@ database it is resetting.
 ## Tests
 
 ```bash
-python manage.py test
+python manage.py test        # with the virtualenv active; no environment variables needed
 ```
 
 52 tests (auth and sessions, role matrix, load/unload rules and conflicts,
@@ -169,3 +203,20 @@ repository.
    in the Render dashboard, never in the repository.
 4. Each deploy runs `seed_demo` again, which tops up the sample history (use
    "Manual Deploy" to refresh it on a long-running demo).
+
+## Known limitations
+
+- Render free tier: the service sleeps after ~15 min idle; the first request then takes
+  roughly 30–60 s. Neon's free compute also suspends when idle.
+- No push channel: the UI polls (map every 3 s). No WebSockets/SSE.
+- One read-only shuttle (`SH-01`); operations don't change its status or battery.
+- No login rate limiting. Tokens are bearer tokens valid for 7 days (revoked on logout,
+  access removal and password reset).
+- No DELETE for users or pallets by design (history is kept); no pallet move/edit.
+- Hosted sample history is topped up only when the service is redeployed (no free cron).
+- Concurrency was load-tested by hand on SQLite; on Postgres it relies on row locks and
+  the partial unique indexes (covered by unit tests, including a forced race).
+- Developed and tested on Windows; the macOS/Linux commands were not executed.
+
+More in the UI repository's [README](https://github.com/karma2912/warehouse-ui#known-limitations)
+and [DESIGN.md](https://github.com/karma2912/warehouse-ui/blob/main/DESIGN.md).
